@@ -1,6 +1,6 @@
 [package]
 name = "ctrl-tab"
-version = "0.1.0"
+version = "0.1.1"
 description = "macOS Alt-Tab clone (Ctrl-Tab app switcher / Ctrl-§ window switcher)"
 authors = ["Pietro Tartaro"]
 edition = "2021"

@@ -78,7 +78,7 @@ by every window and branches on the window label (`getCurrentWindow().label`).
 | `src-tauri/src/controller.rs` | Single source of truth (`Mutex<CtlState>`): config-driven key matching (`handle_key_down`/`handle_flags_changed`, `match_trigger`), gesture (`start`/`advance`/`commit`/`cancel`), panel sizing/centering, mouse commands (`hover`/`commit_index`), config commands, recording. |
 | `src-tauri/src/switcher.rs` | Pure logic (unit-tested): `wrapping_advance`, `filter_eligible`, `promote_mru`, `order_by_mru`; plus `Switcher` state, `Mode`, `AppItem`, `RawApp`. |
 | `src-tauri/src/apps.rs` | App enumeration (NSWorkspace), 128px PNG icon data URLs (cached per pid), `frontmost`, `bundle_id`, `activate`, MRU observer (`install_workspace_observer`), `build_ordered_apps`. |
-| `src-tauri/src/windows.rs` | Frontmost app's windows via raw Accessibility FFI: `enumerate`, `raise`; pure `is_vscode_bundle` + `reorder_vscode_title` (unit-tested). |
+| `src-tauri/src/windows.rs` | Frontmost app's windows via raw Accessibility FFI: `enumerate`, `raise`; pure `is_vscode_bundle` + `reorder_vscode_title`, `is_chromium_bundle` + `is_chromium_popup` (unit-tested). |
 | `src-tauri/src/config.rs` | `Combo`/`Config`, `is_armed`, `validate_combo`/`validate_pair`, `format_combo_label`, `key_name`, JSON `load_from`/`save_to`. Pure parts unit-tested. |
 | `src-tauri/src/events.rs` | Serde payloads for the contract: `SwitchItem` (camelCase `appName`/`iconDataUrl`), `ShowPayload`, `SelectPayload`. Unit-tested. |
 | `src-tauri/examples/post_keys.rs` | Test harness posting real `CGEvent`s to drive the gesture (`apps-fwd`, `windows`, `hold`, `click`, …). |
@@ -108,8 +108,8 @@ by every window and branches on the window label (`getCurrentWindow().label`).
   `NSImage::imageWithSize_flipped_drawingHandler` → TIFF → PNG → base64, cached per
   pid. `activate` uses `activateWithOptions(ActivateAllWindows)`.
 - **Accessibility API** (`windows.rs`, raw AX FFI) — `enumerate(pid)` reads
-  `AXWindows`, keeps `AXRole == AXWindow` with a non-empty `AXTitle`, retains the AX
-  refs in list order, returns titles. `raise(index)` performs `AXRaise`, sets
+  `AXWindows`, keeps `AXRole == AXWindow` with a non-empty `AXTitle` (minus Chromium
+  find bars, see §7), retains the AX refs in list order, returns titles. `raise(index)` performs `AXRaise`, sets
   `AXMain = true`, then activates the owner app.
 - **Overlay** (`tauri-nspanel`) — `OverlayPanel` defined via the `panel!` macro
   (`can_become_key_window: true`). Built in `create_overlay`: transparent,
@@ -178,6 +178,10 @@ by every window and branches on the window label (`getCurrentWindow().label`).
   (`com.microsoft.VSCode` / `…VSCodeInsiders`) the title `file — project` is reordered
   to `project — file` (`reorder_vscode_title`, swaps the first two `" — "` segments
   when ≥2 exist; otherwise unchanged). Other apps are untouched.
+- **Chromium find bar.** In windows mode, for the Chromium-based browsers in
+  `CHROMIUM_BUNDLES` (`windows.rs`), windows with the `AXUnknown` subrole are skipped:
+  the find-in-page bar (Cmd+F) is a separate borderless window and must not be listed.
+  Other apps are not filtered, since their borderless windows may be legitimate.
 
 ## 8. Build & run
 
@@ -192,7 +196,7 @@ npm run tauri build                  # release .app + .dmg
 
 Bundle output:
 
-- `.dmg` — `src-tauri/target/release/bundle/dmg/ctrl-tab_0.1.0_aarch64.dmg`
+- `.dmg` — `src-tauri/target/release/bundle/dmg/ctrl-tab_0.1.1_aarch64.dmg`
 - `.app` — `src-tauri/target/release/bundle/macos/ctrl-tab.app`
 
 Packaging: `bundle.targets = ["dmg"]`, `macOS.signingIdentity = "-"` (ad-hoc, not
@@ -200,7 +204,7 @@ notarized), `minimumSystemVersion = "13.0"`, `macOSPrivateApi = true`. First lau
 of the installed app: right-click → Open, or
 `xattr -dr com.apple.quarantine /Applications/ctrl-tab.app`.
 
-Unit tests: `cd src-tauri && cargo test --lib` (39 tests).
+Unit tests: `cd src-tauri && cargo test --lib` (41 tests).
 
 ## 9. Permissions & TCC
 
@@ -259,7 +263,8 @@ Real red/green/refactor TDD applies **only to pure, unit-testable logic**:
 - `switcher::filter_eligible`, `promote_mru`, `order_by_mru` (eligibility + MRU)
 - `config::is_armed`, `validate_combo`/`validate_pair`, `format_combo_label`, Config
   JSON round-trip
-- `windows::reorder_vscode_title`, `is_vscode_bundle`
+- `windows::reorder_vscode_title`, `is_vscode_bundle`, `is_chromium_bundle`,
+  `is_chromium_popup`
 - `events` payload serialization (camelCase contract)
 
 Native / UI code is **manual-acceptance-gated**, not unit-tested: CGEventTap/gesture,

@@ -28,8 +28,10 @@ const KAX_SUCCESS: AXError = 0;
 const ATTR_WINDOWS: &str = "AXWindows";
 const ATTR_TITLE: &str = "AXTitle";
 const ATTR_ROLE: &str = "AXRole";
+const ATTR_SUBROLE: &str = "AXSubrole";
 const ATTR_MAIN: &str = "AXMain";
 const ROLE_WINDOW: &str = "AXWindow";
+const SUBROLE_UNKNOWN: &str = "AXUnknown";
 const ACTION_RAISE: &str = "AXRaise";
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -79,6 +81,40 @@ pub fn reorder_vscode_title(title: &str) -> String {
     } else {
         title.to_string()
     }
+}
+
+/// Bundle identifiers of Chromium-based browsers (stable). Other channels and
+/// installed web apps extend these with a "." suffix, except Opera's editions.
+const CHROMIUM_BUNDLES: &[&str] = &[
+    "com.google.Chrome",
+    "org.chromium.Chromium",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "com.operasoftware.OperaGX",
+    "com.operasoftware.OperaAir",
+    "com.operasoftware.OperaNext",
+    "com.operasoftware.OperaDeveloper",
+    "ai.perplexity.comet",
+];
+
+/// Whether the bundle identifier is a Chromium-based browser (any channel, or an
+/// installed web app).
+fn is_chromium_bundle(bundle_id: &str) -> bool {
+    CHROMIUM_BUNDLES.iter().any(|base| {
+        bundle_id
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    })
+}
+
+/// Whether a Chromium AX window is an auxiliary popup rather than a browser window.
+///
+/// Chromium's find-in-page bar (Cmd+F) is a separate titled, borderless NSWindow, so
+/// it is listed in AXWindows; borderless windows report the AXUnknown subrole.
+fn is_chromium_popup(subrole: Option<&str>) -> bool {
+    subrole == Some(SUBROLE_UNKNOWN)
 }
 
 /// A retained AX window element. Only ever touched on the main thread.
@@ -141,6 +177,12 @@ pub fn enumerate(pid: i32) -> Vec<String> {
         return Vec::new();
     }
 
+    // Chromium browsers only: skip the find-in-page bar, which is exposed as a window.
+    let is_chromium = crate::apps::bundle_id(pid)
+        .as_deref()
+        .map(is_chromium_bundle)
+        .unwrap_or(false);
+
     let mut titles = Vec::new();
     let mut wins = Vec::new();
 
@@ -154,6 +196,9 @@ pub fn enumerate(pid: i32) -> Vec<String> {
             }
             // Standard windows only.
             if copy_string_attr(w, ATTR_ROLE).as_deref() != Some(ROLE_WINDOW) {
+                continue;
+            }
+            if is_chromium && is_chromium_popup(copy_string_attr(w, ATTR_SUBROLE).as_deref()) {
                 continue;
             }
             let title = copy_string_attr(w, ATTR_TITLE).unwrap_or_default();
@@ -258,5 +303,27 @@ mod tests {
         assert!(is_vscode_bundle("com.microsoft.VSCodeInsiders"));
         assert!(!is_vscode_bundle("com.jetbrains.PhpStorm"));
         assert!(!is_vscode_bundle(""));
+    }
+
+    #[test]
+    fn recognizes_chromium_bundle_ids() {
+        for base in CHROMIUM_BUNDLES {
+            assert!(is_chromium_bundle(base));
+        }
+        assert!(is_chromium_bundle("com.google.Chrome.canary"));
+        assert!(is_chromium_bundle("com.microsoft.edgemac.Beta"));
+        assert!(is_chromium_bundle("com.brave.Browser.nightly"));
+        assert!(!is_chromium_bundle("com.google.ChromeRemoteDesktop"));
+        assert!(!is_chromium_bundle("com.apple.Safari"));
+        assert!(!is_chromium_bundle("com.microsoft.VSCode"));
+        assert!(!is_chromium_bundle(""));
+    }
+
+    #[test]
+    fn chromium_popup_is_unknown_subrole_only() {
+        assert!(is_chromium_popup(Some("AXUnknown")));
+        assert!(!is_chromium_popup(Some("AXStandardWindow")));
+        assert!(!is_chromium_popup(Some("AXDialog")));
+        assert!(!is_chromium_popup(None));
     }
 }
