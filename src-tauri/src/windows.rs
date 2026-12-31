@@ -101,7 +101,7 @@ const CHROMIUM_BUNDLES: &[&str] = &[
 
 /// Whether the bundle identifier is a Chromium-based browser (any channel, or an
 /// installed web app).
-pub fn is_chromium_bundle(bundle_id: &str) -> bool {
+fn is_chromium_bundle(bundle_id: &str) -> bool {
     CHROMIUM_BUNDLES.iter().any(|base| {
         bundle_id
             .strip_prefix(base)
@@ -113,7 +113,7 @@ pub fn is_chromium_bundle(bundle_id: &str) -> bool {
 ///
 /// Chromium's find-in-page bar (Cmd+F) is a separate titled, borderless NSWindow, so
 /// it is listed in AXWindows; borderless windows report the AXUnknown subrole.
-pub fn is_chromium_popup(subrole: Option<&str>) -> bool {
+fn is_chromium_popup(subrole: Option<&str>) -> bool {
     subrole == Some(SUBROLE_UNKNOWN)
 }
 
