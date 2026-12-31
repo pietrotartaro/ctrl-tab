@@ -196,7 +196,7 @@ npm run tauri build                  # release .app + .dmg
 
 Bundle output:
 
-- `.dmg` — `src-tauri/target/release/bundle/dmg/ctrl-tab_0.1.0_aarch64.dmg`
+- `.dmg` — `src-tauri/target/release/bundle/dmg/ctrl-tab_0.1.1_aarch64.dmg`
 - `.app` — `src-tauri/target/release/bundle/macos/ctrl-tab.app`
 
 Packaging: `bundle.targets = ["dmg"]`, `macOS.signingIdentity = "-"` (ad-hoc, not
