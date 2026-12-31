@@ -28,8 +28,10 @@ const KAX_SUCCESS: AXError = 0;
 const ATTR_WINDOWS: &str = "AXWindows";
 const ATTR_TITLE: &str = "AXTitle";
 const ATTR_ROLE: &str = "AXRole";
+const ATTR_SUBROLE: &str = "AXSubrole";
 const ATTR_MAIN: &str = "AXMain";
 const ROLE_WINDOW: &str = "AXWindow";
+const SUBROLE_UNKNOWN: &str = "AXUnknown";
 const ACTION_RAISE: &str = "AXRaise";
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -79,6 +81,20 @@ pub fn reorder_vscode_title(title: &str) -> String {
     } else {
         title.to_string()
     }
+}
+
+/// Whether the bundle identifier is Google Chrome (any channel, or an installed
+/// web app, whose identifiers all extend "com.google.Chrome").
+pub fn is_chrome_bundle(bundle_id: &str) -> bool {
+    bundle_id == "com.google.Chrome" || bundle_id.starts_with("com.google.Chrome.")
+}
+
+/// Whether a Chrome AX window is an auxiliary popup rather than a browser window.
+///
+/// Chrome's find-in-page bar (Cmd+F) is a separate titled, borderless NSWindow, so
+/// it is listed in AXWindows; borderless windows report the AXUnknown subrole.
+pub fn is_chrome_popup(subrole: Option<&str>) -> bool {
+    subrole == Some(SUBROLE_UNKNOWN)
 }
 
 /// A retained AX window element. Only ever touched on the main thread.
@@ -141,6 +157,12 @@ pub fn enumerate(pid: i32) -> Vec<String> {
         return Vec::new();
     }
 
+    // Chrome only: skip the find-in-page bar, which is exposed as a window.
+    let is_chrome = crate::apps::bundle_id(pid)
+        .as_deref()
+        .map(is_chrome_bundle)
+        .unwrap_or(false);
+
     let mut titles = Vec::new();
     let mut wins = Vec::new();
 
@@ -154,6 +176,9 @@ pub fn enumerate(pid: i32) -> Vec<String> {
             }
             // Standard windows only.
             if copy_string_attr(w, ATTR_ROLE).as_deref() != Some(ROLE_WINDOW) {
+                continue;
+            }
+            if is_chrome && is_chrome_popup(copy_string_attr(w, ATTR_SUBROLE).as_deref()) {
                 continue;
             }
             let title = copy_string_attr(w, ATTR_TITLE).unwrap_or_default();
@@ -258,5 +283,22 @@ mod tests {
         assert!(is_vscode_bundle("com.microsoft.VSCodeInsiders"));
         assert!(!is_vscode_bundle("com.jetbrains.PhpStorm"));
         assert!(!is_vscode_bundle(""));
+    }
+
+    #[test]
+    fn recognizes_chrome_bundle_ids() {
+        assert!(is_chrome_bundle("com.google.Chrome"));
+        assert!(is_chrome_bundle("com.google.Chrome.canary"));
+        assert!(!is_chrome_bundle("com.google.ChromeRemoteDesktop"));
+        assert!(!is_chrome_bundle("com.microsoft.VSCode"));
+        assert!(!is_chrome_bundle(""));
+    }
+
+    #[test]
+    fn chrome_popup_is_unknown_subrole_only() {
+        assert!(is_chrome_popup(Some("AXUnknown")));
+        assert!(!is_chrome_popup(Some("AXStandardWindow")));
+        assert!(!is_chrome_popup(Some("AXDialog")));
+        assert!(!is_chrome_popup(None));
     }
 }
